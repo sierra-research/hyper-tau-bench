@@ -305,6 +305,15 @@ def to_litellm_messages(messages: list[Message]) -> list[dict]:
                     "tool_call_id": message.id,
                 }
             )
+        elif isinstance(message, MultiToolMessage):
+            for tm in message.tool_messages:
+                litellm_messages.append(
+                    {
+                        "role": "tool",
+                        "content": tm.content,
+                        "tool_call_id": tm.id,
+                    }
+                )
         elif isinstance(message, SystemMessage):
             litellm_messages.append({"role": "system", "content": message.content})
     return litellm_messages
