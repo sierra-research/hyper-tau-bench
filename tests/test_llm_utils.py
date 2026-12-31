@@ -5,7 +5,9 @@ import pytest
 from tau2.data_model.message import (
     AssistantMessage,
     Message,
+    MultiToolMessage,
     SystemMessage,
+    ToolCall,
     ToolMessage,
     UserMessage,
 )
@@ -472,3 +474,49 @@ def test_unpriced_model_cost_is_zero_and_reported_once(monkeypatch, capsys):
     assert len(debug_lines) == 1
     assert "openrouter/some-vendor/some-model" in debug_lines[0]
     assert "Provider List" not in capsys.readouterr().out
+
+
+# --- Message conversion --------------------------------------------------------
+
+
+def test_to_litellm_messages_expands_multi_tool_message():
+    """Each result in a MultiToolMessage becomes its own tool message, in order,
+    so every tool call in the assistant turn gets a matching response."""
+    messages = [
+        UserMessage(role="user", content="Square 2 and 3."),
+        AssistantMessage(
+            role="assistant",
+            tool_calls=[
+                ToolCall(id="call_1", name="calculate_square", arguments={"x": 2}),
+                ToolCall(id="call_2", name="calculate_square", arguments={"x": 3}),
+            ],
+        ),
+        MultiToolMessage(
+            role="tool",
+            tool_messages=[
+                ToolMessage(role="tool", id="call_1", content="4"),
+                ToolMessage(role="tool", id="call_2", content="9"),
+            ],
+        ),
+        AssistantMessage(role="assistant", content="4 and 9."),
+    ]
+
+    litellm_messages = llm_utils.to_litellm_messages(messages)
+
+    assert [m["role"] for m in litellm_messages] == [
+        "user",
+        "assistant",
+        "tool",
+        "tool",
+        "assistant",
+    ]
+    assert litellm_messages[2] == {
+        "role": "tool",
+        "content": "4",
+        "tool_call_id": "call_1",
+    }
+    assert litellm_messages[3] == {
+        "role": "tool",
+        "content": "9",
+        "tool_call_id": "call_2",
+    }
