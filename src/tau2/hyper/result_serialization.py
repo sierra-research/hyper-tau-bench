@@ -7,7 +7,7 @@ from typing import Any
 
 from tau2.hyper.data_model import OuterLoopResult
 
-_SUMMARY_FIELDS = frozenset(
+_BASE_SUMMARY_FIELDS = frozenset(
     {
         "final_test_reward",
         "final_quality_reward",
@@ -18,7 +18,13 @@ _SUMMARY_FIELDS = frozenset(
         "client_turns_used",
     }
 )
+_SUMMARY_FIELDS = _BASE_SUMMARY_FIELDS | {
+    "run_metadata",
+    "artifact_manifest",
+    "contamination_report",
+}
 _DETAIL_FIELDS = _SUMMARY_FIELDS | {"domain", "test_details", "steps"}
+_EVENT_FIELDS = _BASE_SUMMARY_FIELDS | {"domain", "test_details"}
 _COMPACT_STEP_FIELDS = frozenset({"step_idx", "action", "result_summary"})
 
 
@@ -44,7 +50,7 @@ def serialize_result_event(result: OuterLoopResult) -> dict[str, Any]:
     """Serialize a compact result event for recording and live display."""
     payload = result.model_dump(
         mode="json",
-        include=_SUMMARY_FIELDS | {"domain", "test_details"},
+        include=_EVENT_FIELDS,
     )
     payload["steps"] = [
         step.model_dump(mode="json", include=_COMPACT_STEP_FIELDS)

@@ -9,7 +9,11 @@ from types import SimpleNamespace
 from tau2.hyper._inner import run_inner_simulations
 from tau2.hyper.data_model import EvaluationResult, HyperTauTask, OuterLoopResult
 from tau2.hyper.recording import RecordingDisplay
-from tau2.hyper.result_serialization import serialize_result_summary
+from tau2.hyper.result_serialization import (
+    serialize_result_detail,
+    serialize_result_event,
+    serialize_result_summary,
+)
 
 
 def _task() -> HyperTauTask:
@@ -233,3 +237,51 @@ def test_scorer_version_persists_across_checkpoint_and_final_save(
     monkeypatch.setattr("tau2.hyper.recording.get_tau2_version", lambda: "future")
     final = json.loads(recorder.save().read_text())
     assert final["scorer_version"] == "1.0.2"
+
+
+def test_final_save_persists_run_metadata_and_keeps_result_event_compact(tmp_path):
+    """Completed recordings must retain run_metadata (including sealed client
+    capabilities), artifact_manifest, and contamination_report while keeping
+    streamed result events compact.
+    """
+    task = _task()
+    run_metadata = {
+        "task_id": task.id,
+        "git_sha": "c9796d5ca2",
+        "kit_baseline_commit": "base123",
+        "client": {
+            "turns_used": 1,
+            "discussions": [],
+            "capabilities": {
+                "snapshot_sha256": "a" * 64,
+                "enabled_capability_ids": ["airline_reservation_cancellation_v1"],
+                "offers": [],
+                "actions": [],
+            },
+        },
+    }
+    artifact_manifest = [{"path": "agent.py", "size": 128, "sha256": "b" * 64}]
+    contamination_report = {"clean": True, "findings": []}
+    result = OuterLoopResult(
+        domain="airline_plus",
+        final_test_reward=0.75,
+        total_outer_steps=4,
+        client_turns_used=1,
+        run_metadata=run_metadata,
+        artifact_manifest=artifact_manifest,
+        contamination_report=contamination_report,
+    )
+
+    recorder = RecordingDisplay(task=task, checkpoint_dir=tmp_path)
+    recorder.show_result(result)
+    saved = json.loads(recorder.save(task=task, result=result).read_text())
+
+    assert saved["result"]["run_metadata"] == run_metadata
+    assert saved["result"]["artifact_manifest"] == artifact_manifest
+    assert saved["result"]["contamination_report"] == contamination_report
+    assert serialize_result_detail(result)["run_metadata"] == run_metadata
+
+    event = serialize_result_event(result)
+    assert "run_metadata" not in event["result"]
+    assert "artifact_manifest" not in event["result"]
+    assert "contamination_report" not in event["result"]
